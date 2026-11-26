@@ -1,0 +1,475 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== 1. USERS & USER TRACKING ====================
+model User {
+  id       String  @id @default(uuid())
+  name     String  @db.NVarChar(100)
+  email    String  @unique @db.NVarChar(150)
+  password String  @db.NVarChar(255)
+  phone    String? @db.NVarChar(20)
+  address  String? @db.NVarChar(300)
+  role     String  @default("user") @db.NVarChar(20) // user | admin | shipper
+  isActive Boolean @default(true)
+
+  // Preferences (gộp phẳng)
+  prefSize                String? @db.NVarChar(20)
+  prefStyle               String? @db.NVarChar(Max) // JSON array
+  prefFavoriteColors      String? @db.NVarChar(Max) // JSON array
+  prefPriceMin            Float   @default(0)
+  prefPriceMax            Float   @default(10000000)
+  prefBrands              String? @db.NVarChar(Max) // JSON array
+  prefCategories          String? @db.NVarChar(Max) // JSON array
+  notifyEmail             Boolean @default(true)
+  notifySms               Boolean @default(false)
+  notifyPromotions        Boolean @default(true)
+
+  // Recommendation settings
+  enablePersonalized      Boolean @default(true)
+  excludeCategories       String? @db.NVarChar(Max) // JSON array
+  excludeBrands           String? @db.NVarChar(Max) // JSON array
+
+  // Analytics
+  totalSpent              Float     @default(0)
+  totalOrders             Int       @default(0)
+  averageOrderValue       Float     @default(0)
+  lastPurchaseDate        DateTime?
+  favoriteCategory        String?   @db.NVarChar(100)
+  favoriteBrand           String?   @db.NVarChar(100)
+  registrationDate        DateTime  @default(now())
+  lastLoginDate           DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  cart               Cart?
+  orders             Order[]                 @relation("CustomerOrders")
+  shippedOrders      Order[]                 @relation("ShipperOrders")
+  reviews            Review[]
+  viewHistory        UserViewHistory[]
+  searchHistory      UserSearchHistory[]
+  cartAdditions      UserCartAddition[]
+  wishlist           UserWishlist[]
+  productComparisons UserProductComparison[]
+  feedbacks          UserFeedback[]
+  sentMessages       Message[]               @relation("SentMessages")
+  receivedMessages   Message[]               @relation("ReceivedMessages")
+  createdFlashSales  FlashSale[]
+  adminLogs          AdminLog[]
+  voucherUsages      VoucherUsage[]
+  createdVouchers    Voucher[]               @relation("CreatedVouchers")
+}
+
+model UserViewHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  viewedAt  DateTime @default(now())
+  duration  Int      @default(0)
+  source    String?  @db.NVarChar(50)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, viewedAt])
+}
+
+model UserSearchHistory {
+  id             String   @id @default(uuid())
+  userId         String
+  query          String   @db.NVarChar(255)
+  searchedAt     DateTime @default(now())
+  resultsCount   Int      @default(0)
+  clickedResults String?  @db.NVarChar(Max) // JSON array of productIds
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserCartAddition {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  timestamp DateTime @default(now())
+  removed   Boolean  @default(false)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model UserWishlist {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  addedAt   DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+}
+
+model UserProductComparison {
+  id         String   @id @default(uuid())
+  userId     String
+  productIds String   @db.NVarChar(Max) // JSON array of productIds
+  comparedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserFeedback {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  type      String   @db.NVarChar(20) // 'like' | 'dislike'
+  weight    Int      @default(1)
+  timestamp DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+// ==================== 2. PRODUCTS & INVENTORY ====================
+model Product {
+  id          String  @id @default(uuid())
+  name        String  @db.NVarChar(255)
+  description String  @db.NVarChar(Max)
+  price       Float
+  images      String? @db.NVarChar(Max) // JSON array of primary image URLs
+  category    String  @db.NVarChar(100)
+  subcategory String? @db.NVarChar(100)
+  brand       String? @db.NVarChar(100)
+  sizes       String? @db.NVarChar(Max) // JSON array: ["S","M","L"]
+  colors      String? @db.NVarChar(Max) // JSON array: ["Đen","Trắng"]
+  tags        String? @db.NVarChar(Max) // JSON array
+
+  rating       Float @default(0)
+  totalReviews Int   @default(0)
+  viewCount    Int   @default(0)
+  totalOrders  Int   @default(0)
+
+  // Flash sale stats
+  totalSoldInFlashSales Int       @default(0)
+  lastFlashSaleDate     DateTime?
+  flashSaleRevenue      Float     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  stock             ProductStock[]
+  secondaryImages   ProductSecondaryImage[]
+  cartItems         CartItem[]
+  orderItems        OrderItem[]
+  flashSaleProducts FlashSaleProduct[]
+  reviews           Review[]
+  viewHistory       UserViewHistory[]
+  cartAdditions     UserCartAddition[]
+  wishlist          UserWishlist[]
+  feedbacks         UserFeedback[]
+
+  @@index([category, subcategory])
+  @@index([price])
+
+  rfidTags  RfidTag[]
+}
+
+model RfidTag {
+  id        String   @id @default(uuid())
+  uid       String   @unique @db.NVarChar(50)
+  productId String
+  size      String   @default("M") @db.NVarChar(20)
+  color     String   @default("Đen") @db.NVarChar(50)
+  status    String   @default("active") @db.NVarChar(20)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+
+
+model ProductStock {
+  id        String @id @default(uuid())
+  productId String
+  size      String @db.NVarChar(50)
+  color     String @db.NVarChar(50)
+  quantity  Int    @default(0)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, size, color])
+}
+
+model ProductSecondaryImage {
+  id        String  @id @default(uuid())
+  productId String
+  url       String  @db.NVarChar(500)
+  type      String  @default("detail") @db.NVarChar(50)
+  caption   String? @db.NVarChar(255)
+  order     Int     @default(0)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+// ==================== 3. CART ====================
+model Cart {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  totalPrice    Float    @default(0)
+  totalDiscount Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+}
+
+model CartItem {
+  id                 String    @id @default(uuid())
+  cartId             String
+  productId          String
+  quantity           Int       @default(1)
+  size               String?   @db.NVarChar(50)
+  color              String?   @db.NVarChar(50)
+  price              Float
+  isFlashSaleItem    Boolean   @default(false)
+  flashSaleId        String?
+  originalPrice      Float?
+  discountPercentage Float?
+  flashSaleName      String?   @db.NVarChar(200)
+  flashSaleDiscPrice Float?
+  flashSaleEndDate   DateTime?
+  flashSaleAddedAt   DateTime?
+
+  cart      Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  flashSale FlashSale? @relation(fields: [flashSaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// ==================== 4. ORDERS ====================
+model Order {
+  id                String  @id @default(uuid())
+  userId            String
+  shipperId         String?
+  shipperName       String? @db.NVarChar(100)
+  shipperPhone      String? @db.NVarChar(20)
+  orderStatus       String  @default("pending") @db.NVarChar(30)
+  subtotal          Float
+  discountAmount    Float   @default(0)
+  flashSaleDiscount Float   @default(0)
+  voucherDiscount   Float   @default(0)
+  totalAmount       Float
+
+  // Shipping Address
+  shippingStreet   String? @db.NVarChar(255)
+  shippingCity     String? @db.NVarChar(100)
+  shippingState    String? @db.NVarChar(100)
+  shippingZipCode  String? @db.NVarChar(20)
+  shippingCountry  String? @db.NVarChar(100)
+  recipientName    String? @db.NVarChar(100)
+  recipientPhone   String? @db.NVarChar(20)
+  shippingLat      Float?
+  shippingLng      Float?
+
+  // Payment
+  paymentMethod        String    @default("COD") @db.NVarChar(30)
+  paymentStatus        String    @default("pending") @db.NVarChar(30)
+  paymentTransactionId String?   @db.NVarChar(100)
+  paymentPaidAt        DateTime?
+  paymentMethodDetail  String?   @db.NVarChar(50)
+  paymentAmount        Float?
+
+  // Bank Transfer QR
+  bankId           String?   @db.NVarChar(50)
+  bankAccountNo    String?   @db.NVarChar(50)
+  bankAccountName  String?   @db.NVarChar(100)
+  bankAmount       Float?
+  bankContent      String?   @db.NVarChar(150)
+  bankQrUrl        String?   @db.NVarChar(500)
+  bankExpiredAt    DateTime?
+  bankReminderSent Boolean   @default(false)
+
+  voucherCode       String?   @db.NVarChar(50)
+  shippingFee       Float     @default(0)
+  notes             String?   @db.NVarChar(Max)
+  deliveredAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?   @db.NVarChar(255)
+  hasFlashSaleItems Boolean   @default(false)
+  flashSaleIds      String?   @db.NVarChar(Max) // JSON array
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User           @relation("CustomerOrders", fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shipper       User?          @relation("ShipperOrders", fields: [shipperId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  items         OrderItem[]
+  reviews       Review[]
+  voucherUsages VoucherUsage[]
+
+  @@index([userId, createdAt])
+  @@index([orderStatus])
+}
+
+model OrderItem {
+  id                String  @id @default(uuid())
+  orderId           String
+  productId         String
+  quantity          Int
+  size              String? @db.NVarChar(50)
+  color             String? @db.NVarChar(50)
+  price             Float
+  originalPrice     Float?
+  isFlashSaleItem   Boolean @default(false)
+  flashSaleId       String?
+  flashSaleDiscount Float   @default(0)
+
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  flashSale FlashSale? @relation(fields: [flashSaleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// ==================== 5. FLASH SALES & VOUCHERS ====================
+model FlashSale {
+  id             String   @id @default(uuid())
+  name           String   @db.NVarChar(200)
+  description    String   @db.NVarChar(Max)
+  startDate      DateTime
+  endDate        DateTime
+  isActive       Boolean  @default(false)
+  bannerImage    String?  @db.NVarChar(500)
+  bannerTitle    String?  @db.NVarChar(200)
+  bannerSubtitle String?  @db.NVarChar(255)
+  bannerGradient String   @default("from-red-600 to-orange-600") @db.NVarChar(100)
+  priority       Int      @default(0)
+  createdById    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdBy  User?              @relation(fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products   FlashSaleProduct[]
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+}
+
+model FlashSaleProduct {
+  id                 String  @id @default(uuid())
+  flashSaleId        String
+  productId          String
+  discountPercentage Float
+  discountPrice      Float
+  originalPrice      Float
+  maxQuantity        Int     @default(100)
+  soldQuantity       Int     @default(0)
+  isActive           Boolean @default(true)
+
+  flashSale FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([flashSaleId, productId])
+}
+
+model Voucher {
+  id                   String    @id @default(uuid())
+  code                 String    @unique @db.NVarChar(50)
+  description          String    @db.NVarChar(500)
+  discountType         String    @db.NVarChar(20) // 'percentage' | 'fixed'
+  discountValue        Float
+  minOrderAmount       Float     @default(0)
+  maxDiscountAmount    Float?
+  quantity             Int       @default(0)
+  usedCount            Int       @default(0)
+  startDate            DateTime
+  endDate              DateTime
+  isActive             Boolean   @default(true)
+  applicableCategories String?   @db.NVarChar(Max) // JSON array
+  applicableBrands     String?   @db.NVarChar(Max) // JSON array
+  excludedProducts     String?   @db.NVarChar(Max) // JSON array of productIds
+  maxUsagePerUser      Int       @default(1)
+  createdById          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  createdBy User?          @relation("CreatedVouchers", fields: [createdById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  usedBy    VoucherUsage[]
+}
+
+model VoucherUsage {
+  id        String   @id @default(uuid())
+  voucherId String
+  userId    String
+  orderId   String?
+  usedAt    DateTime @default(now())
+
+  voucher Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order   Order?  @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// ==================== 6. REVIEWS, CHAT & ADMIN LOGS ====================
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  productId String
+  orderId   String
+  rating    Int
+  comment   String?  @db.NVarChar(Max)
+  images    String?  @db.NVarChar(Max) // JSON array
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model Message {
+  id             String    @id @default(uuid())
+  text           String?   @db.NVarChar(Max)
+  image          String?   @db.NVarChar(500)
+  senderId       String
+  receiverId     String
+  conversationId String    @db.NVarChar(100)
+  senderRole     String    @db.NVarChar(20) // 'admin' | 'client'
+  timestamp      DateTime  @default(now())
+  status         String    @default("sent") @db.NVarChar(20)
+  edited         Boolean   @default(false)
+  editedAt       DateTime?
+  replyToId      String?
+
+  sender   User      @relation("SentMessages", fields: [senderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  receiver User      @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replyTo  Message?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies  Message[] @relation("MessageReplies")
+
+  @@index([conversationId, timestamp])
+}
+
+model AdminLog {
+  id           String   @id @default(uuid())
+  adminId      String
+  action       String   @db.NVarChar(20)
+  endpoint     String   @db.NVarChar(255)
+  targetModel  String?  @db.NVarChar(50)
+  targetId     String?  @db.NVarChar(100)
+  changes      String?  @db.NVarChar(Max) // JSON string
+  ip           String?  @db.NVarChar(50)
+  userAgent    String?  @db.NVarChar(500)
+  success      Boolean  @default(true)
+  errorMessage String?  @db.NVarChar(Max)
+  timestamp    DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([adminId, timestamp])
+}
+
